@@ -6,5 +6,9 @@ client_secrets.json
 *.csv
 /venv
 *.zip
-/__pycache__
+/__pycache__/
 lambda_upload_fd.py
+terraform.tfstate
+terraform.tfstate.backup
+.terraform/
+.terraform.lock.hcl

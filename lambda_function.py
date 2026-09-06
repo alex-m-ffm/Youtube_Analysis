@@ -1,5 +1,4 @@
 import boto3
-from botocore.exceptions import ClientError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
@@ -28,8 +27,8 @@ def track_and_wait():
     if current_time - last_request_time < 60:
         requests_in_last_minute += 1
         if requests_in_last_minute >= 60:
-            print("Quota limit reached. Waiting for remaining time plus buffer...")
-            time_to_wait = 70 - (current_time - last_request_time) % 60  # Calculate remaining time plus buffer
+            time_to_wait = 75 - round(current_time - last_request_time)  # Calculate remaining time plus buffer
+            print(f"Quota limit reached. Waiting for {time_to_wait} seconds...")
             time.sleep(time_to_wait)
             last_request_time = current_time + time_to_wait  # Update last request time
             requests_in_last_minute = 0
@@ -169,7 +168,6 @@ def process_reports(youtube_reporting, job_id, table_name, composite_key_cols, d
                 "Run the Lambda again to resolve or recreate the job."
             ) from error
         raise
-
     dynamodb = boto3.resource('dynamodb')
 
     available_report_ids = [report['id'] for report in reports_result.get('reports', [])]
@@ -214,6 +212,7 @@ def process_reports(youtube_reporting, job_id, table_name, composite_key_cols, d
                 df['composite_key'] = df[composite_key_cols].astype(str).agg('_'.join, axis=1)
                 for col in decimal_cols:
                     df[col] = df[col].apply(convert_float_to_decimal)
+
                 #logger.info(f"Preprocessing DataFrame for report {report['id']} done.")
                 upload_to_table(df, table_name)
                 #logger.info(f"Report {report['id']} uploaded to DynamoDB table {table_name}.")
@@ -231,6 +230,11 @@ def process_reports(youtube_reporting, job_id, table_name, composite_key_cols, d
     logger.info(f"Processing of reports for {table_name} completed. {new_rows} new entries added.")
 
 def lambda_handler(event, context):
+    # Access the jobs dictionary from the event payload
+    jobs = event.get('jobs', {})
+    secret_name = event.get('secret_name', '')
+    aws_region = event.get('aws_region', '')
+
     logger.info('Hello! I will now retrieve and process your YouTube reports!')
 
     region_name = event.get('aws_region', os.environ.get('AWS_REGION', 'eu-central-1'))
