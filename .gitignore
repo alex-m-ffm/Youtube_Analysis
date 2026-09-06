@@ -1,4 +1,6 @@
 token.pickle
+youtube_token.json
+youtube_report_types.json
 channels4_profile.jpg
 client_secrets.json
 *.csv
