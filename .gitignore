@@ -7,6 +7,7 @@ client_secrets.json
 /venv
 *.zip
 __pycache__/
+.dashboard_cache/
 lambda_upload_fd.py
 terraform.tfstate
 terraform.tfstate.backup

@@ -52,6 +52,21 @@ Once the environment is created, activate it using:
 
 5. Run the `youtube_analysis.ipynb` notebook to perform data analysis and visualization.
 
+## Local interactive dashboard
+
+The repository includes a read-only Streamlit dashboard for exploring the DynamoDB report store. It provides account/date filters, report-level drill-down, dimension breakdowns, aggregate-versus-detail reconciliation, and report freshness/revision checks.
+
+Install the dashboard dependencies in your project environment and start it from the repository root:
+
+```bash
+python -m pip install -r requirements_dashboard.txt
+python -m streamlit run dashboard/app.py
+```
+
+Configure AWS credentials for the same account and region as the Lambda before using **Refresh from DynamoDB**. Refresh is manual: opening the dashboard only reads the local cache and does not scan AWS. The default cache is `.dashboard_cache/`, which is gitignored. Report download URLs and OAuth credentials are not included in the cache.
+
+The reconciliation view compares additive metrics only. Average durations are view-weighted, and demographic percentages are shown as coverage rather than forced to reconcile with absolute views. Differences can reflect YouTube thresholding, rounding, report coverage, and revision timing.
+
 ## AWS Data storage solution on the cheap
 
 The analysis showed that detailed data on annotations and other things such as demographics is only available in the daily reports which can be scheduled using the [YouTube Reporting API](https://developers.google.com/youtube/reporting/v1/reports). Since one does not manually want to download reports every day, I created an automated cloud-based solution on AWS largely leveraging services which are part of the Free Tier. These are AWS Lambda, DynamoDB, Amazon EventBridge, as well as the Systems Manager Parameter Store for the handling of the Google API OAuth credentials.
