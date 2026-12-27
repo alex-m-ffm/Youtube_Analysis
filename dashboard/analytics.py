@@ -162,6 +162,7 @@ def filter_rows(
     end_date=None,
     channel_ids=None,
     video_ids=None,
+    country_codes=None,
 ) -> pd.DataFrame:
     if frame.empty:
         return frame.copy()
@@ -172,6 +173,10 @@ def filter_rows(
         work = work[work.get("channel_id", pd.Series("", index=work.index)).isin(channel_ids)]
     if video_ids is not None:
         work = work[work.get("video_id", pd.Series("", index=work.index)).isin(video_ids)]
+    if country_codes is not None:
+        codes = {str(code).strip().upper() for code in country_codes}
+        countries = work.get("country_code", pd.Series("", index=work.index))
+        work = work[countries.astype(str).str.strip().str.upper().isin(codes)]
     if start_date is not None or end_date is not None:
         if "date" not in work.columns:
             return work.iloc[0:0].copy()

@@ -23,18 +23,29 @@ def _conversion(codes: list[str]):
     # Avoid converter warnings for YouTube's explicit unknown code and blanks.
     valid = sorted(code for code in set(codes) if code != "ZZ")
     if not valid:
-        return {}, {}
+        return {}, {}, {}
     logger = logging.getLogger("country_converter")
     previous_level = logger.level
     logger.setLevel(logging.CRITICAL)
     try:
         names = coco.convert(names=valid, to="name_short")
         continents = coco.convert(names=valid, to="continent")
+        iso3_codes = coco.convert(names=valid, to="ISO3")
     finally:
         logger.setLevel(previous_level)
     name_map = dict(zip(valid, names))
     region_map = dict(zip(valid, continents))
-    return name_map, region_map
+    iso3_map = dict(zip(valid, iso3_codes))
+    return name_map, region_map, iso3_map
+
+
+def _iso3(value) -> str:
+    if value is None or pd.isna(value):
+        return ""
+    value = str(value).strip().upper()
+    if value.lower() in {"", "nan", "none", "not found", "zz"}:
+        return ""
+    return value
 
 
 def add_country_fields(frame: pd.DataFrame, code_column="country_code") -> pd.DataFrame:
@@ -42,8 +53,11 @@ def add_country_fields(frame: pd.DataFrame, code_column="country_code") -> pd.Da
     if code_column not in work.columns:
         work[code_column] = "ZZ"
     codes = work[code_column].map(_code)
-    name_map, region_map = _conversion(codes.tolist())
+    name_map, region_map, iso3_map = _conversion(codes.tolist())
     work[code_column] = codes
+    work["country_iso3"] = codes.map(
+        lambda code: "" if code == "ZZ" else _iso3(iso3_map.get(code))
+    )
     work["country_name"] = codes.map(
         lambda code: (
             UNKNOWN_REGION

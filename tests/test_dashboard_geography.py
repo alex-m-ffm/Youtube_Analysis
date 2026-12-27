@@ -17,8 +17,18 @@ class DashboardGeographyTests(unittest.TestCase):
         unknown = result[result["country_code"] == "ZZ"]
         self.assertEqual(uzbekistan["country_name"], "Uzbekistan")
         self.assertEqual(uzbekistan["region"], "Asia")
+        self.assertEqual(uzbekistan["country_iso3"], "UZB")
         self.assertTrue((unknown["country_name"] == UNKNOWN_REGION).all())
         self.assertTrue((unknown["region"] == UNKNOWN_REGION).all())
+        self.assertTrue((unknown["country_iso3"] == "").all())
+        self.assertEqual(
+            result.loc[result["country_code"] == "US", "country_iso3"].iloc[0],
+            "USA",
+        )
+        self.assertEqual(
+            result.loc[result["country_code"] == "DE", "country_iso3"].iloc[0],
+            "DEU",
+        )
         self.assertEqual(
             result.loc[result["country_code"] == "US", "region"].iloc[0], "Americas"
         )

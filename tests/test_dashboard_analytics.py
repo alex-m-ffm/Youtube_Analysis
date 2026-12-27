@@ -67,6 +67,20 @@ class DashboardAnalyticsTests(unittest.TestCase):
         )
         self.assertEqual(filtered["video_id"].tolist(), ["video-2"])
 
+    def test_country_filter_is_case_insensitive_and_empty_selection_is_empty(self):
+        frame = pd.DataFrame(
+            [
+                basic_row(country_code="US", video_id="video-us"),
+                basic_row(country_code="DE", video_id="video-de"),
+                basic_row(country_code="US", video_id="video-us-2"),
+            ]
+        )
+
+        filtered = filter_rows(frame, country_codes=["de"])
+
+        self.assertEqual(filtered["video_id"].tolist(), ["video-de"])
+        self.assertTrue(filter_rows(frame, country_codes=[]).empty)
+
     def test_reconciliation_uses_additive_metrics_and_calculates_difference(self):
         basic = pd.DataFrame(
             [{"views": 100, "watch_time_minutes": 10, "average_view_duration_seconds": 20}]
