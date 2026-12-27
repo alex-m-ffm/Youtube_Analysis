@@ -37,6 +37,14 @@ from dashboard.data import (  # noqa: E402
     load_cache,
     load_video_titles,
 )
+from dashboard.geography import add_country_fields, region_options  # noqa: E402
+from dashboard.metadata import (  # noqa: E402
+    MetadataAuthorizationError,
+    enrich_frame,
+    fetch_youtube_metadata,
+    load_youtube_metadata,
+    save_youtube_metadata,
+)
 
 CACHE_DIR = ROOT / ".dashboard_cache"
 REPORT_LABELS = {
@@ -44,6 +52,21 @@ REPORT_LABELS = {
     "channel_combined_a2": "Combined dimensions",
     "channel_demographics_a1": "Demographics",
     "channel_sharing_service_a1": "Sharing services",
+}
+DIMENSION_LABELS = {
+    "channel_id": "Channel",
+    "video_id": "Video",
+    "country_code": "Country",
+    "country_region": "Country region",
+    "live_or_on_demand": "Live or on demand",
+    "subscribed_status": "Subscribed status",
+    "playback_location_type": "Playback location",
+    "traffic_source_type": "Traffic source",
+    "device_type": "Device type",
+    "operating_system": "Operating system",
+    "age_group": "Age group",
+    "gender": "Gender",
+    "sharing_service": "Sharing service",
 }
 METRIC_LABELS = {
     "views": "Views",
@@ -54,6 +77,8 @@ METRIC_LABELS = {
     "subscribers_lost": "Subscribers lost",
     "average_view_duration_seconds": "Avg. view duration (seconds)",
 }
+ALL_CHANNELS = "All channels"
+ALL_VIDEOS = "All videos"
 
 
 @st.cache_data(show_spinner=False)
@@ -73,6 +98,10 @@ def label(metric: str) -> str:
     return METRIC_LABELS.get(metric, metric.replace("_", " ").title())
 
 
+def dimension_label(dimension: str) -> str:
+    return DIMENSION_LABELS.get(dimension, dimension.replace("_", " ").title())
+
+
 def number(value) -> str:
     if value is None:
         return "n/a"
@@ -81,17 +110,87 @@ def number(value) -> str:
     return f"{value:,.2f}"
 
 
-def with_video_titles(frame: pd.DataFrame, titles: pd.DataFrame) -> pd.DataFrame:
-    if (
-        frame.empty
-        or titles.empty
-        or "video_id" not in frame.columns
-        or "video_title" in frame.columns
-    ):
-        return frame
-    return frame.merge(
-        titles.drop_duplicates(subset="video_id"), on="video_id", how="left"
-    )
+def channel_map(channels: pd.DataFrame) -> dict[str, str]:
+    if channels.empty or "channel_id" not in channels.columns:
+        return {}
+    return {
+        str(row.channel_id): str(row.channel_name)
+        for row in channels.itertuples(index=False)
+        if pd.notna(row.channel_id) and pd.notna(row.channel_name)
+    }
+
+
+def channel_text(channel_id, names: dict[str, str]) -> str:
+    value = str(channel_id)
+    return names.get(value, value)
+
+
+def video_text(frame: pd.DataFrame, video_id) -> str:
+    rows = frame[frame["video_id"].astype(str) == str(video_id)]
+    if rows.empty:
+        return str(video_id)
+    row = rows.iloc[0]
+    title = row.get("video_label", row.get("video_title", video_id))
+    channel = row.get("channel_name", row.get("channel_id", ""))
+    return f"{title} — {channel}" if channel else str(title)
+
+
+def hover_fields(frame: pd.DataFrame) -> dict:
+    columns = [
+        "channel_name",
+        "channel_id",
+        "video_label",
+        "video_title",
+        "video_id",
+        "country_name",
+        "country_code",
+        "region",
+    ]
+    return {column: True for column in columns if column in frame.columns}
+
+
+def channel_colour(frame: pd.DataFrame):
+    if "channel_id" not in frame.columns or "channel_name" not in frame.columns:
+        return None
+    if frame["channel_id"].nunique(dropna=True) > 1:
+        return "channel_name"
+    return None
+
+
+def video_group_columns(frame: pd.DataFrame) -> list[str]:
+    columns = [
+        column
+        for column in [
+            "channel_id",
+            "video_id",
+            "channel_name",
+            "video_title",
+            "video_label",
+        ]
+        if column in frame.columns
+    ]
+    return columns or ["video_id"]
+
+
+def video_groups(frame: pd.DataFrame, metric: str) -> pd.DataFrame:
+    grouped = group_sum(frame, metric, video_group_columns(frame))
+    if "video_label" not in grouped.columns and "video_id" in grouped.columns:
+        grouped["video_label"] = grouped["video_id"]
+    return grouped
+
+
+def add_single_value_context(grouped: pd.DataFrame, frame: pd.DataFrame) -> pd.DataFrame:
+    """Retain video/channel hover context when a breakdown is filtered to one value."""
+    result = grouped.copy()
+    if frame.empty:
+        return result
+    for column in ["channel_name", "channel_id", "video_title", "video_label", "video_id"]:
+        if column in result.columns or column not in frame.columns:
+            continue
+        values = frame[column].dropna().unique()
+        if len(values) == 1:
+            result[column] = values[0]
+    return result
 
 
 def date_filter_values(prepared):
@@ -108,17 +207,22 @@ def date_filter_values(prepared):
     return min(values), max(values)
 
 
-def render_filters(prepared):
-    accounts = sorted(
+def render_filters(prepared, channels: pd.DataFrame):
+    names = channel_map(channels)
+    channel_ids = sorted(
         {
             str(value)
             for frame in prepared.values()
-            if "account" in frame.columns
-            for value in frame["account"].dropna().unique()
+            if "channel_id" in frame.columns
+            for value in frame["channel_id"].dropna().unique()
+            if str(value)
         }
     )
-    selected_accounts = st.sidebar.multiselect(
-        "Accounts", accounts, default=accounts
+    selected_channels = st.sidebar.multiselect(
+        "Channels",
+        channel_ids,
+        default=channel_ids,
+        format_func=lambda value: channel_text(value, names),
     )
     minimum, maximum = date_filter_values(prepared)
     start_date = end_date = None
@@ -136,16 +240,16 @@ def render_filters(prepared):
             start_date = end_date = selected_dates
     filtered = {}
     for table_name, frame in prepared.items():
-        if not selected_accounts:
+        if not selected_channels:
             filtered[table_name] = frame.iloc[0:0].copy()
         else:
             filtered[table_name] = filter_rows(
                 frame,
-                accounts=selected_accounts,
+                channel_ids=selected_channels,
                 start_date=start_date,
                 end_date=end_date,
             )
-    return filtered, selected_accounts
+    return filtered, selected_channels
 
 
 def render_overview(frame: pd.DataFrame):
@@ -169,29 +273,35 @@ def render_overview(frame: pd.DataFrame):
     trend_metric = st.selectbox(
         "Trend metric", available, format_func=label, key="overview_trend_metric"
     )
-    trend = group_sum(frame, trend_metric, ["date"]).sort_values("date")
+    trend_columns = ["date"]
+    if channel_colour(frame):
+        trend_columns += ["channel_id", "channel_name"]
+    trend = group_sum(frame, trend_metric, trend_columns).sort_values("date")
     if not trend.empty:
         st.plotly_chart(
-            px.line(trend, x="date", y=trend_metric, title=f"Daily {label(trend_metric)}"),
+            px.line(
+                trend,
+                x="date",
+                y=trend_metric,
+                color=channel_colour(trend),
+                hover_data=hover_fields(trend),
+                title=f"Daily {label(trend_metric)}",
+            ),
             width="stretch",
         )
 
     if "views" in frame.columns and "video_id" in frame.columns:
         videos = frame[frame["video_id"].fillna("").astype(str) != ""]
-        top = group_sum(videos, "views", ["channel_id", "video_id"])
-        if "video_title" in videos.columns:
-            titles = videos[["video_id", "video_title"]].drop_duplicates("video_id")
-            top = top.merge(titles, on="video_id", how="left")
-            top["video_label"] = top["video_title"].fillna(top["video_id"])
-        else:
-            top["video_label"] = top["video_id"]
-        top = top.sort_values("views", ascending=False).head(15)
+        colour = channel_colour(videos)
+        top = video_groups(videos, "views").sort_values("views", ascending=False).head(15)
         if not top.empty:
             st.plotly_chart(
                 px.bar(
                     top.sort_values("views"),
                     x="views",
                     y="video_label",
+                    color=colour,
+                    hover_data=hover_fields(top),
                     orientation="h",
                     title="Top videos by views",
                 ),
@@ -199,8 +309,9 @@ def render_overview(frame: pd.DataFrame):
             )
 
 
-def render_drilldown(filtered):
+def render_drilldown(filtered, channels: pd.DataFrame):
     st.header("Drill-down")
+    names = channel_map(channels)
     table_name = st.selectbox(
         "Report", REPORT_TABLES, format_func=lambda value: REPORT_LABELS[value]
     )
@@ -209,13 +320,25 @@ def render_drilldown(filtered):
         st.info("No rows match the current filters for this report.")
         return
 
-    channels = sorted(frame.get("channel_id", pd.Series(dtype=str)).dropna().unique())
-    channel = st.selectbox("Channel", ["All channels"] + channels)
-    if channel != "All channels":
+    channel_ids = sorted(frame.get("channel_id", pd.Series(dtype=str)).dropna().unique())
+    channel = st.selectbox(
+        "Channel",
+        [ALL_CHANNELS] + channel_ids,
+        format_func=lambda value: ALL_CHANNELS if value == ALL_CHANNELS else channel_text(value, names),
+    )
+    if channel != ALL_CHANNELS:
         frame = frame[frame["channel_id"].astype(str) == str(channel)]
-    videos = sorted(frame.get("video_id", pd.Series(dtype=str)).dropna().unique())
-    video = st.selectbox("Video", ["All videos"] + videos)
-    if video != "All videos":
+    video_ids = sorted(
+        value
+        for value in frame.get("video_id", pd.Series(dtype=str)).dropna().unique()
+        if str(value)
+    )
+    video = st.selectbox(
+        "Video",
+        [ALL_VIDEOS] + video_ids,
+        format_func=lambda value: ALL_VIDEOS if value == ALL_VIDEOS else video_text(frame, value),
+    )
+    if video != ALL_VIDEOS:
         frame = frame[frame["video_id"].astype(str) == str(video)]
     if frame.empty:
         st.info("No rows match this drill-down selection.")
@@ -226,20 +349,61 @@ def render_drilldown(filtered):
         metric = st.selectbox(
             "Trend metric", available, format_func=label, key="drilldown_metric"
         )
-        trend = group_sum(frame, metric, ["date"]).sort_values("date")
-        if not trend.empty:
+        if video == ALL_VIDEOS:
+            trend_columns = ["date", "channel_id", "channel_name"]
+            trend_columns = [column for column in trend_columns if column in frame.columns]
+            trend = group_sum(frame, metric, trend_columns).sort_values("date")
             st.plotly_chart(
-                px.line(trend, x="date", y=metric, title=label(metric)),
+                px.line(
+                    trend,
+                    x="date",
+                    y=metric,
+                    color=channel_colour(trend),
+                    hover_data=hover_fields(trend),
+                    title=f"Daily {label(metric)} by channel",
+                ),
+                width="stretch",
+            )
+            colour = channel_colour(frame)
+            totals = video_groups(frame, metric).sort_values(metric, ascending=False).head(20)
+            if not totals.empty:
+                st.plotly_chart(
+                    px.bar(
+                        totals.sort_values(metric),
+                        x=metric,
+                        y="video_label",
+                        color=colour,
+                        hover_data=hover_fields(totals),
+                        orientation="h",
+                        title=f"Top videos by {label(metric)}",
+                    ),
+                    width="stretch",
+                )
+        else:
+            trend_columns = ["date"] + video_group_columns(frame)
+            trend = group_sum(frame, metric, trend_columns).sort_values("date")
+            st.plotly_chart(
+                px.line(
+                    trend,
+                    x="date",
+                    y=metric,
+                    color=channel_colour(trend),
+                    hover_data=hover_fields(trend),
+                    title=f"{label(metric)} — {video_text(frame, video)}",
+                ),
                 width="stretch",
             )
 
     preferred_columns = [
         "date",
-        "account",
+        "channel_name",
         "channel_id",
+        "video_label",
         "video_id",
         "video_title",
+        "country_name",
         "country_code",
+        "region",
         "live_or_on_demand",
         "subscribed_status",
         "playback_location_type",
@@ -253,16 +417,18 @@ def render_drilldown(filtered):
         "createTime",
     ]
     display_columns = [column for column in preferred_columns if column in frame.columns]
-    display_columns += [
-        column for column in available if column not in display_columns
-    ]
+    display_columns += [column for column in available if column not in display_columns]
     st.subheader("Latest report rows")
     st.dataframe(
         frame[display_columns].sort_values("date", ascending=False),
         width="stretch",
         hide_index=True,
     )
-    st.caption("Rows are deduplicated to the latest createTime per logical dimension key.")
+    st.caption(
+        "Rows are deduplicated to the latest createTime per logical dimension key. "
+        "Titles come from YouTube Data API metadata, then the local CSV fallback; "
+        "‘title unavailable’ means no metadata match, not automated translation."
+    )
 
 
 def render_breakdowns(filtered, tables):
@@ -273,28 +439,70 @@ def render_breakdowns(filtered, tables):
         format_func=lambda value: REPORT_LABELS[value],
         key="breakdown_report",
     )
-    frame = filtered[table_name]
+    frame = add_country_fields(filtered[table_name])
     if frame.empty:
         st.info("No rows match the current filters for this report.")
         return
-    dimensions = [
-        column for column in DIMENSION_COLUMNS[table_name] if column in frame.columns
-    ]
+    dimensions = []
+    for column in DIMENSION_COLUMNS[table_name]:
+        if column not in frame.columns:
+            continue
+        if column == "country_code":
+            dimensions.extend(["country_region", "country_code"])
+        else:
+            dimensions.append(column)
     metrics = available_additive_metrics(frame)
     if not dimensions or not metrics:
         st.info("This report has no available dimensions or additive metrics.")
         return
-    dimension = st.selectbox("Dimension", dimensions, key="breakdown_dimension")
+    dimension = st.selectbox(
+        "Dimension",
+        dimensions,
+        format_func=dimension_label,
+        key="breakdown_dimension",
+    )
     metric = st.selectbox(
         "Metric", metrics, format_func=label, key="breakdown_metric"
     )
-    grouped = group_sum(frame, metric, [dimension])
-    mapping_name = MAPPING_FOR_DIMENSION.get(dimension)
-    if mapping_name:
-        grouped = decode_dimension(
-            grouped, dimension, tables.get(mapping_name, pd.DataFrame())
+
+    if dimension in {"country_region", "country_code"}:
+        regions = region_options(frame)
+        selected_regions = st.multiselect(
+            "Regions", regions, default=regions, key="breakdown_regions"
         )
-    label_column = f"{dimension}_label" if mapping_name else dimension
+        frame = frame[frame["region"].isin(selected_regions)]
+        if frame.empty:
+            st.info("No rows match the selected regions.")
+            return
+
+    color = None
+    if dimension == "video_id":
+        grouped = video_groups(frame, metric)
+        label_column = "video_label"
+        color = channel_colour(grouped)
+    elif dimension == "country_code":
+        grouped = group_sum(frame, metric, ["country_code", "country_name", "region"])
+        label_column = "country_name"
+        color = "region"
+    elif dimension == "country_region":
+        grouped = group_sum(frame, metric, ["region"])
+        label_column = "region"
+        color = "region"
+    elif dimension == "channel_id":
+        grouped = group_sum(frame, metric, ["channel_id", "channel_name"])
+        label_column = "channel_name"
+    else:
+        grouped = group_sum(frame, metric, [dimension])
+        mapping_name = MAPPING_FOR_DIMENSION.get(dimension)
+        if mapping_name:
+            grouped = decode_dimension(
+                grouped, dimension, tables.get(mapping_name, pd.DataFrame())
+            )
+            label_column = f"{dimension}_label"
+        else:
+            label_column = dimension
+
+    grouped = add_single_value_context(grouped, frame)
     grouped = grouped.sort_values(metric, ascending=False).head(30)
     if grouped.empty:
         st.info("No values are available for this breakdown.")
@@ -304,12 +512,19 @@ def render_breakdowns(filtered, tables):
             grouped.sort_values(metric),
             x=metric,
             y=label_column,
+            color=color,
+            hover_data=hover_fields(grouped),
             orientation="h",
-            title=f"{label(metric)} by {dimension}",
+            title=f"{label(metric)} by {dimension_label(dimension)}",
         ),
         width="stretch",
     )
     st.dataframe(grouped, width="stretch", hide_index=True)
+    if dimension in {"country_region", "country_code"}:
+        st.caption(
+            "Regions use broad continents; Americas combines North and South America. "
+            "ZZ means YouTube could not identify the country. UZ is Uzbekistan, not unknown."
+        )
 
 
 def render_reconciliation(filtered):
@@ -378,7 +593,7 @@ def render_reconciliation(filtered):
     )
 
 
-def render_quality(tables, prepared, selected_accounts):
+def render_quality(tables, prepared, metadata_info):
     st.header("Data quality and freshness")
     metadata = tables["_metadata"]
     st.subheader("Local cache")
@@ -390,15 +605,21 @@ def render_quality(tables, prepared, selected_accounts):
     ]
     st.dataframe(pd.DataFrame(cache_rows), width="stretch", hide_index=True)
 
+    st.subheader("YouTube name/title metadata")
+    st.write(f"Fetched at: `{metadata_info.get('fetched_at', 'not fetched')}`")
+    st.write(
+        f"Cached public metadata: {len(metadata_info.get('channels', []))} channels, "
+        f"{len(metadata_info.get('videos', []))} videos. No OAuth tokens are stored here."
+    )
+
     st.subheader("Report processing")
     reports = tables.get("reports", pd.DataFrame())
-    if selected_accounts and not reports.empty and "account" in reports.columns:
-        reports = reports[reports["account"].isin(selected_accounts)]
     summary = report_status_summary(reports)
     if summary.empty:
         st.info("No report-processing metadata is cached.")
     else:
         st.dataframe(summary, width="stretch", hide_index=True)
+        st.caption("Report-processing metadata is job/account-level, not channel-filtered.")
 
     st.subheader("Report revisions")
     revision_rows = []
@@ -418,6 +639,34 @@ def render_quality(tables, prepared, selected_accounts):
         "Older versions are retained in DynamoDB but excluded from dashboard totals. "
         "The reports table is aggregated here; signed download URLs are not cached."
     )
+
+
+def metadata_ids(prepared):
+    channel_ids = set()
+    video_ids = set()
+    for frame in prepared.values():
+        if "channel_id" in frame.columns:
+            channel_ids.update(frame["channel_id"].dropna().astype(str))
+        if "video_id" in frame.columns:
+            video_ids.update(
+                value
+                for value in frame["video_id"].dropna().astype(str)
+                if value.strip()
+            )
+    return sorted(channel_ids), sorted(video_ids)
+
+
+def refresh_names(cache_dir, prepared, interactive=False):
+    channel_ids, video_ids = metadata_ids(prepared)
+    channels, videos = fetch_youtube_metadata(
+        channel_ids,
+        video_ids,
+        credential_path=None if interactive else ROOT / "token.pickle",
+        client_secrets_path=ROOT / "client_secrets.json",
+        interactive=interactive,
+    )
+    payload = save_youtube_metadata(cache_dir, channels, videos)
+    return payload
 
 
 def main():
@@ -449,15 +698,42 @@ def main():
         st.error(f"Could not load the local cache: {error}")
         st.stop()
     tables["_metadata"] = metadata
-
     prepared = {
         table_name: prepare_report_rows(tables.get(table_name, pd.DataFrame()), table_name)
         for table_name in REPORT_TABLES
     }
-    filtered, selected_accounts = render_filters(prepared)
-    titles = load_video_titles(ROOT / "my_uploads.csv")
+
+    st.sidebar.header("YouTube names and titles")
+    if st.sidebar.button("Refresh names from YouTube"):
+        try:
+            with st.spinner("Fetching public channel/video metadata"):
+                payload = refresh_names(cache_dir, prepared, interactive=False)
+            st.sidebar.success(
+                f"Saved {len(payload['channels'])} channels and {len(payload['videos'])} videos"
+            )
+            st.rerun()
+        except MetadataAuthorizationError as error:
+            st.sidebar.error(str(error))
+        except Exception as error:
+            st.sidebar.error(f"Metadata refresh failed ({type(error).__name__}).")
+    if st.sidebar.button("Authorize & refresh names"):
+        try:
+            with st.spinner("Complete the Google consent in your browser; tokens are not saved"):
+                payload = refresh_names(cache_dir, prepared, interactive=True)
+            st.sidebar.success(
+                f"Saved {len(payload['channels'])} channels and {len(payload['videos'])} videos"
+            )
+            st.rerun()
+        except MetadataAuthorizationError as error:
+            st.sidebar.error(str(error))
+        except Exception as error:
+            st.sidebar.error(f"Metadata authorization failed ({type(error).__name__}).")
+
+    channels, videos, metadata_info = load_youtube_metadata(cache_dir)
+    filtered, _ = render_filters(prepared, channels)
+    local_titles = load_video_titles(ROOT / "my_uploads.csv")
     filtered = {
-        table_name: with_video_titles(frame, titles)
+        table_name: enrich_frame(frame, channels, videos, local_titles)
         for table_name, frame in filtered.items()
     }
 
@@ -468,13 +744,13 @@ def main():
     if view == "Overview":
         render_overview(filtered["channel_basic_a2"])
     elif view == "Drill-down":
-        render_drilldown(filtered)
+        render_drilldown(filtered, channels)
     elif view == "Breakdowns":
         render_breakdowns(filtered, tables)
     elif view == "Reconciliation":
         render_reconciliation(filtered)
     else:
-        render_quality(tables, prepared, selected_accounts)
+        render_quality(tables, prepared, metadata_info)
 
 
 if __name__ == "__main__":

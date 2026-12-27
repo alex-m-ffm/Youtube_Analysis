@@ -106,6 +106,14 @@ DEMOGRAPHIC_BASE_COLUMNS = [
     "subscribed_status",
     "country_code",
 ]
+MISSING_VIDEO_VALUES = {"", "nan", "none", "null", "n/a"}
+
+
+def normalize_video_id(value) -> str:
+    if value is None or pd.isna(value):
+        return ""
+    value = str(value).strip()
+    return "" if value.lower() in MISSING_VIDEO_VALUES else value
 
 
 def prepare_report_rows(frame: pd.DataFrame, table_name: str) -> pd.DataFrame:
@@ -127,7 +135,10 @@ def prepare_report_rows(frame: pd.DataFrame, table_name: str) -> pd.DataFrame:
                 work[column] = "unknown"
             else:
                 work[column] = ""
-        work[column] = work[column].fillna("").astype(str)
+        if column == "video_id":
+            work[column] = work[column].map(normalize_video_id)
+        else:
+            work[column] = work[column].fillna("").astype(str)
     if "createTime" not in work.columns:
         work["createTime"] = ""
     work["_create_time"] = pd.to_datetime(

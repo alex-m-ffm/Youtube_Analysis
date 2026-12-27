@@ -54,7 +54,7 @@ Once the environment is created, activate it using:
 
 ## Local interactive dashboard
 
-The repository includes a read-only Streamlit dashboard for exploring the DynamoDB report store. It provides account/date filters, report-level drill-down, dimension breakdowns, aggregate-versus-detail reconciliation, and report freshness/revision checks.
+The repository includes a read-only Streamlit dashboard for exploring the DynamoDB report store. It provides channel/date filters, report-level drill-down, dimension breakdowns, aggregate-versus-detail reconciliation, and report freshness/revision checks.
 
 Install the dashboard dependencies in your project environment and start it from the repository root:
 
@@ -65,7 +65,9 @@ python -m streamlit run dashboard/app.py
 
 Configure AWS credentials for the same account and region as the Lambda before using **Refresh from DynamoDB**. Refresh is manual: opening the dashboard only reads the local cache and does not scan AWS. The default cache is `.dashboard_cache/`, which is gitignored. Report download URLs and OAuth credentials are not included in the cache.
 
-The reconciliation view compares additive metrics only. Average durations are view-weighted, and demographic percentages are shown as coverage rather than forced to reconcile with absolute views. Differences can reflect YouTube thresholding, rounding, report coverage, and revision timing.
+Channel names and video titles are available through the YouTube Data API (`channels.list` and `videos.list`) with the `youtube.readonly` scope. Use **Refresh names from YouTube** to try the existing local notebook credential. If it is expired or revoked, use **Authorize & refresh names** and complete the browser consent. The dashboard uses credentials only in memory and never writes them; only public channel/video metadata is cached. Until metadata is available, channel IDs and explicit `title unavailable` labels are shown, with `my_uploads.csv` as a local title fallback.
+
+Country breakdowns can be grouped by broad continent regions and coloured by region. YouTube uses `ZZ` when it cannot identify a country; `UZ` is Uzbekistan. The reconciliation view compares additive metrics only. Average durations are view-weighted, and demographic percentages are shown as coverage rather than forced to reconcile with absolute views. Differences can reflect YouTube thresholding, rounding, report coverage, and revision timing.
 
 ## AWS Data storage solution on the cheap
 
