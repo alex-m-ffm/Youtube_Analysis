@@ -7,6 +7,18 @@ import logging
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
+
+def scan_all_pages(dynamodb, table_name, **scan_kwargs):
+    items = []
+    while True:
+        response = dynamodb.scan(TableName=table_name, **scan_kwargs)
+        items.extend(response.get("Items", []))
+        last_evaluated_key = response.get("LastEvaluatedKey")
+        if not last_evaluated_key:
+            return items
+        scan_kwargs["ExclusiveStartKey"] = last_evaluated_key
+
+
 def lambda_handler(event, context):
     # Initialize DynamoDB client
     dynamodb = boto3.client('dynamodb')
@@ -37,15 +49,16 @@ def lambda_handler(event, context):
     }
         
     for table_name in tables:
-        response = dynamodb.scan(
-            TableName=table_name,
+        items = scan_all_pages(
+            dynamodb,
+            table_name,
             FilterExpression=filter_expression,
             ExpressionAttributeValues=expression_attribute_values
         )
     
         # Group items by primary key
         items_by_key = defaultdict(list)
-        for item in response['Items']:
+        for item in items:
             primary_key = item['composite_key']['S']
             sort_key = item['createTime']['S']
             items_by_key[primary_key].append((sort_key, item))
