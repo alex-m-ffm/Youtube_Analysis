@@ -9,12 +9,24 @@ REPORT_TABLES = (
     "channel_combined_a2",
     "channel_demographics_a1",
     "channel_sharing_service_a1",
+    "channel_reach_basic_a1",
+    "channel_reach_combined_a1",
+    "channel_cards_a1",
+    "channel_end_screens_a1",
+    "channel_province_a3",
+    "channel_subtitles_a3",
 )
 DEFAULT_REPORT_TYPES = {
     "channel_basic_a2": "channel_basic_a3",
     "channel_combined_a2": "channel_combined_a3",
     "channel_demographics_a1": "channel_demographics_a1",
     "channel_sharing_service_a1": "channel_sharing_service_a1",
+    "channel_reach_basic_a1": "channel_reach_basic_a1",
+    "channel_reach_combined_a1": "channel_reach_combined_a1",
+    "channel_cards_a1": "channel_cards_a1",
+    "channel_end_screens_a1": "channel_end_screens_a1",
+    "channel_province_a3": "channel_province_a3",
+    "channel_subtitles_a3": "channel_subtitles_a3",
 }
 BASE_KEY_COLUMNS = [
     "account",
@@ -32,6 +44,30 @@ REPORT_KEY_COLUMNS = {
     + ["playback_location_type", "traffic_source_type", "device_type", "operating_system"],
     "channel_demographics_a1": BASE_KEY_COLUMNS + ["age_group", "gender"],
     "channel_sharing_service_a1": BASE_KEY_COLUMNS + ["sharing_service"],
+    "channel_reach_basic_a1": [
+        "account",
+        "report_type_id",
+        "date",
+        "channel_id",
+        "video_id",
+    ],
+    "channel_reach_combined_a1": [
+        "account",
+        "report_type_id",
+        "date",
+        "channel_id",
+        "video_id",
+        "traffic_source_type",
+        "traffic_source_detail",
+        "operating_system",
+        "device_type",
+    ],
+    "channel_cards_a1": BASE_KEY_COLUMNS + ["card_type", "card_id"],
+    "channel_end_screens_a1": BASE_KEY_COLUMNS
+    + ["end_screen_element_type", "end_screen_element_id"],
+    "channel_province_a3": BASE_KEY_COLUMNS + ["province_code"],
+    "channel_subtitles_a3": BASE_KEY_COLUMNS
+    + ["subtitle_language", "subtitle_language_autotranslated"],
 }
 DIMENSION_COLUMNS = {
     "channel_basic_a2": [
@@ -63,6 +99,53 @@ DIMENSION_COLUMNS = {
         "country_code",
         "sharing_service",
     ],
+    "channel_reach_basic_a1": [
+        "channel_id",
+        "video_id",
+    ],
+    "channel_reach_combined_a1": [
+        "channel_id",
+        "video_id",
+        "traffic_source_type",
+        "traffic_source_detail",
+        "device_type",
+        "operating_system",
+    ],
+    "channel_cards_a1": [
+        "channel_id",
+        "video_id",
+        "country_code",
+        "live_or_on_demand",
+        "subscribed_status",
+        "card_type",
+        "card_id",
+    ],
+    "channel_end_screens_a1": [
+        "channel_id",
+        "video_id",
+        "country_code",
+        "live_or_on_demand",
+        "subscribed_status",
+        "end_screen_element_type",
+        "end_screen_element_id",
+    ],
+    "channel_province_a3": [
+        "channel_id",
+        "video_id",
+        "country_code",
+        "province_code",
+        "live_or_on_demand",
+        "subscribed_status",
+    ],
+    "channel_subtitles_a3": [
+        "channel_id",
+        "video_id",
+        "country_code",
+        "live_or_on_demand",
+        "subscribed_status",
+        "subtitle_language",
+        "subtitle_language_autotranslated",
+    ],
 }
 MAPPING_FOR_DIMENSION = {
     "annotations_type": "annotations_type",
@@ -75,6 +158,7 @@ MAPPING_FOR_DIMENSION = {
 }
 ADDITIVE_METRIC_ORDER = (
     "views",
+    "engaged_views",
     "watch_time_minutes",
     "likes",
     "comments",
@@ -85,6 +169,7 @@ ADDITIVE_METRIC_ORDER = (
     "red_watch_time_minutes",
     "videos_added_to_playlists",
     "videos_removed_from_playlists",
+    "video_thumbnail_impressions",
     "annotation_impressions",
     "annotation_clickable_impressions",
     "annotation_closable_impressions",
@@ -94,6 +179,8 @@ ADDITIVE_METRIC_ORDER = (
     "card_teaser_impressions",
     "card_clicks",
     "card_teaser_clicks",
+    "end_screen_element_impressions",
+    "end_screen_element_clicks",
     "dislikes",
 )
 ADDITIVE_METRICS = frozenset(ADDITIVE_METRIC_ORDER)

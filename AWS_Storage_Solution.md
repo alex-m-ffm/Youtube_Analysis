@@ -13,6 +13,7 @@ Before we begin, make sure you have the following:
 
 ## Step 1: Set up the DynamoDB Tables
 In the notebook [setup_dynamodb.ipynb](setup_dynamodb.ipynb) I am creating four tables which correspond to tables from the YouTube Reporting API I am interested in, a table named `reports` which logs which reports have been processed, as well as some mapping tables which correspond to all [categorical dimensions which are expressed as numbers](https://developers.google.com/youtube/reporting/v1/reports/dimensions) in the YouTube Reporting API.
+For the six additional report tables (reach basic/combined, cards, end screens, province, subtitles), run `python create_tables.py` from the repository root. It creates only the tables that do not exist yet, using the same key schema (`composite_key` hash key, `createTime` range key, on-demand billing), and skips existing tables, so it is safe to re-run. Use `--dry-run` to preview without calling AWS.
 Feel free to adjust the code to your needs.
 
 ## Step 2: Set Up the Lambda Function
@@ -51,7 +52,7 @@ Use this as the scheduler input, replacing the job IDs when YouTube has recreate
 }
 ```
 
-Add the remaining report jobs to the same `jobs` object as needed. Always provide the current YouTube `report_type_id` separately from the DynamoDB `table_name`. The current report type IDs for the other tables are `channel_demographics_a1`, `channel_sharing_service_a2`, and `channel_combined_a3`. The `table_name`, `composite_key_cols`, and `decimal_cols` values must match each report's DynamoDB schema.
+Add the remaining report jobs to the same `jobs` object as needed. Always provide the current YouTube `report_type_id` separately from the DynamoDB `table_name`. The current report type IDs for the other tables are `channel_demographics_a1`, `channel_sharing_service_a1`, and `channel_combined_a3` (verify with `reportTypes.list`; the documentation can be ahead of the IDs an account actually serves). The complete payload for both accounts, including the reach, cards, end screens, province, and subtitles reports, is maintained in [jobs.txt](jobs.txt). The `table_name`, `composite_key_cols`, and `decimal_cols` values must match each report's DynamoDB schema.
 
 ## Step 3: Analyze locally
 Use the boto3 package to retrieve your stored data for your YouTube channels into Python and analyze on your computer.

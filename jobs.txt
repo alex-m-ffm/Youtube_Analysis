@@ -1,70 +1,279 @@
-# Define jobs with their respective table names, composite key columns, and columns requiring Decimal conversion
-#jobs_am
+# Lambda scheduler payloads for the YouTube Reporting API.
+# Ground truth: the live EventBridge Scheduler inputs, read via AWS CLI on 2026-12-27
+# (schedules Daily-YouTube-Data-Retrieval, Daily-YouTube-Data-Retrieval-FD,
+# Daily_Retrieval_Tutorials, Monthly-Cleanup-DynamoDB in eu-central-1).
+# SSM token parameters verified to exist: AM_Token, FD_Token, Tutorials_Token.
+#
+# Each job entry requires:
+#   report_type_id     current YouTube report type ID (verified via reportTypes.list)
+#   table_name         DynamoDB destination table
+#   composite_key_cols all report dimensions, including date (concatenated into composite_key)
+#   decimal_cols       float metrics rounded to 2 decimals on upload (rate metrics like
+#                      ctr/click_rate are deliberately excluded to keep full precision)
+# Job IDs are hints only: the Lambda resolves them against the live YouTube account,
+# falls back to matching by report_type_id, and creates missing jobs automatically.
+# Entries keyed by the report type ID itself (e.g. "channel_cards_a1") have no verified
+# job ID yet; the first Lambda run matches or creates the YouTube job.
+# Existing tables keep their legacy names (e.g. table channel_basic_a2 receives the
+# channel_basic_a3 report) so historical data stays in place.
+#
+# Changes vs. the live payloads (standing request: six new reports for all accounts,
+# plus combined for AlexM which the live AlexM schedule lacks):
+#   - AlexM: channel_combined_a3 added (no verified job ID; Lambda resolves/creates it)
+#   - all three accounts: reach basic/combined, cards, end screens, province, subtitles added
+#   - cleanup list extended to all ten report tables
+
+#AlexM (schedule: Daily-YouTube-Data-Retrieval)
 {"jobs": {
-    "a7f41b3e-2b81-488d-8ed0-1f8c236e1a54": {
+    "3407baa7-2fc6-45b4-9bc6-30fc7a519912": {
+        "report_type_id": "channel_basic_a3",
         "table_name": "channel_basic_a2",
         "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand", "subscribed_status", "country_code"],
-        "decimal_cols": ["watch_time_minutes", "average_view_duration_seconds", "average_view_duration_percentage", 
+        "decimal_cols": ["watch_time_minutes", "average_view_duration_seconds", "average_view_duration_percentage",
                          "red_watch_time_minutes"]
     },
     "4a7e6f19-e49f-4418-9800-f0ba979a8437": {
+        "report_type_id": "channel_demographics_a1",
         "table_name": "channel_demographics_a1",
-        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand", 
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
                                "subscribed_status", "country_code", "age_group", "gender"],
         "decimal_cols": ["views_percentage"]
     },
     "bff80780-0f0f-4caa-af3e-de968ec64e9e": {
+        "report_type_id": "channel_sharing_service_a1",
         "table_name": "channel_sharing_service_a1",
-        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand", 
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
                                "subscribed_status", "country_code", "sharing_service"],
         "decimal_cols": ["shares"]
     },
-    "82bc9b78-afbf-470e-8c1f-e9a7d2fe280d": {
+    "channel_combined_a3": {
+        "report_type_id": "channel_combined_a3",
         "table_name": "channel_combined_a2",
-        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand", 
-                               "subscribed_status", "country_code", "playback_location_type", 
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
+                               "subscribed_status", "country_code", "playback_location_type",
                                "traffic_source_type", "device_type", "operating_system"],
-        "decimal_cols": ["views", "watch_time_minutes", "average_view_duration_seconds", 
+        "decimal_cols": ["views", "watch_time_minutes", "average_view_duration_seconds",
                          "average_view_duration_percentage", "red_views", "red_watch_time_minutes"]
+    },
+    "channel_reach_basic_a1": {
+        "report_type_id": "channel_reach_basic_a1",
+        "table_name": "channel_reach_basic_a1",
+        "composite_key_cols": ["date", "channel_id", "video_id"],
+        "decimal_cols": []
+    },
+    "channel_reach_combined_a1": {
+        "report_type_id": "channel_reach_combined_a1",
+        "table_name": "channel_reach_combined_a1",
+        "composite_key_cols": ["date", "channel_id", "video_id", "traffic_source_type",
+                               "traffic_source_detail", "operating_system", "device_type"],
+        "decimal_cols": []
+    },
+    "channel_cards_a1": {
+        "report_type_id": "channel_cards_a1",
+        "table_name": "channel_cards_a1",
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
+                               "subscribed_status", "country_code", "card_type", "card_id"],
+        "decimal_cols": []
+    },
+    "channel_end_screens_a1": {
+        "report_type_id": "channel_end_screens_a1",
+        "table_name": "channel_end_screens_a1",
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
+                               "subscribed_status", "country_code", "end_screen_element_type",
+                               "end_screen_element_id"],
+        "decimal_cols": []
+    },
+    "channel_province_a3": {
+        "report_type_id": "channel_province_a3",
+        "table_name": "channel_province_a3",
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
+                               "subscribed_status", "country_code", "province_code"],
+        "decimal_cols": ["watch_time_minutes", "average_view_duration_seconds",
+                         "average_view_duration_percentage", "red_watch_time_minutes"]
+    },
+    "channel_subtitles_a3": {
+        "report_type_id": "channel_subtitles_a3",
+        "table_name": "channel_subtitles_a3",
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
+                               "subscribed_status", "country_code", "subtitle_language",
+                               "subtitle_language_autotranslated"],
+        "decimal_cols": ["watch_time_minutes", "average_view_duration_seconds",
+                         "average_view_duration_percentage", "red_watch_time_minutes"]
     }
     },
 "aws_region": "eu-central-1",
-"secret_name": "YouTubeTokenInfo"
+"secret_name": "AM_Token",
+"account": "AlexM"
 }
 
-#FD
+#FD (schedule: Daily-YouTube-Data-Retrieval-FD)
 {"jobs": {
-    "ed9aa6dd-4917-49b1-9f1e-a18abb39a1a3": {
+    "1d202f35-3391-4fb8-a605-b3ff789ab6c4": {
+        "report_type_id": "channel_basic_a3",
         "table_name": "channel_basic_a2",
         "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand", "subscribed_status", "country_code"],
-        "decimal_cols": ["watch_time_minutes", "average_view_duration_seconds", "average_view_duration_percentage", 
+        "decimal_cols": ["watch_time_minutes", "average_view_duration_seconds", "average_view_duration_percentage",
                          "red_watch_time_minutes"]
     },
     "45c78df0-c439-4cb2-9000-290c63a7ffb1": {
+        "report_type_id": "channel_demographics_a1",
         "table_name": "channel_demographics_a1",
-        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand", 
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
                                "subscribed_status", "country_code", "age_group", "gender"],
         "decimal_cols": ["views_percentage"]
     },
     "6db402c2-bd12-484e-b681-5b2c366a567e": {
+        "report_type_id": "channel_sharing_service_a1",
         "table_name": "channel_sharing_service_a1",
-        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand", 
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
                                "subscribed_status", "country_code", "sharing_service"],
         "decimal_cols": ["shares"]
     },
-    "aebc0c29-d56c-4ccb-85f1-63a9898f752c": {
+    "dc8280f7-bf13-4f8b-8fbd-24a20ef1d9e2": {
+        "report_type_id": "channel_combined_a3",
         "table_name": "channel_combined_a2",
-        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand", 
-                               "subscribed_status", "country_code", "playback_location_type", 
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
+                               "subscribed_status", "country_code", "playback_location_type",
                                "traffic_source_type", "device_type", "operating_system"],
-        "decimal_cols": ["views", "watch_time_minutes", "average_view_duration_seconds", 
+        "decimal_cols": ["views", "watch_time_minutes", "average_view_duration_seconds",
                          "average_view_duration_percentage", "red_views", "red_watch_time_minutes"]
+    },
+    "channel_reach_basic_a1": {
+        "report_type_id": "channel_reach_basic_a1",
+        "table_name": "channel_reach_basic_a1",
+        "composite_key_cols": ["date", "channel_id", "video_id"],
+        "decimal_cols": []
+    },
+    "channel_reach_combined_a1": {
+        "report_type_id": "channel_reach_combined_a1",
+        "table_name": "channel_reach_combined_a1",
+        "composite_key_cols": ["date", "channel_id", "video_id", "traffic_source_type",
+                               "traffic_source_detail", "operating_system", "device_type"],
+        "decimal_cols": []
+    },
+    "channel_cards_a1": {
+        "report_type_id": "channel_cards_a1",
+        "table_name": "channel_cards_a1",
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
+                               "subscribed_status", "country_code", "card_type", "card_id"],
+        "decimal_cols": []
+    },
+    "channel_end_screens_a1": {
+        "report_type_id": "channel_end_screens_a1",
+        "table_name": "channel_end_screens_a1",
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
+                               "subscribed_status", "country_code", "end_screen_element_type",
+                               "end_screen_element_id"],
+        "decimal_cols": []
+    },
+    "channel_province_a3": {
+        "report_type_id": "channel_province_a3",
+        "table_name": "channel_province_a3",
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
+                               "subscribed_status", "country_code", "province_code"],
+        "decimal_cols": ["watch_time_minutes", "average_view_duration_seconds",
+                         "average_view_duration_percentage", "red_watch_time_minutes"]
+    },
+    "channel_subtitles_a3": {
+        "report_type_id": "channel_subtitles_a3",
+        "table_name": "channel_subtitles_a3",
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
+                               "subscribed_status", "country_code", "subtitle_language",
+                               "subtitle_language_autotranslated"],
+        "decimal_cols": ["watch_time_minutes", "average_view_duration_seconds",
+                         "average_view_duration_percentage", "red_watch_time_minutes"]
     }
 },
 "aws_region": "eu-central-1",
-"secret_name": "FD_TokenInfo"
+"secret_name": "FD_Token",
+"account": "FD"
 }
 
-# clean-up
-{"tables": ["channel_basic_a2", "channel_demographics_a1",
-              "channel_sharing_service_a1", "channel_combined_a2"]}
+#Tutorials (schedule: Daily_Retrieval_Tutorials)
+{"jobs": {
+    "b4d67757-1552-42aa-afbb-54b061b23ea5": {
+        "report_type_id": "channel_basic_a3",
+        "table_name": "channel_basic_a2",
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand", "subscribed_status", "country_code"],
+        "decimal_cols": ["watch_time_minutes", "average_view_duration_seconds", "average_view_duration_percentage",
+                         "red_watch_time_minutes"]
+    },
+    "249ed19a-4584-4a05-a97f-1ad7b76a3d17": {
+        "report_type_id": "channel_demographics_a1",
+        "table_name": "channel_demographics_a1",
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
+                               "subscribed_status", "country_code", "age_group", "gender"],
+        "decimal_cols": ["views_percentage"]
+    },
+    "99acb30a-74a5-474c-97e4-5cba4fff9aef": {
+        "report_type_id": "channel_sharing_service_a1",
+        "table_name": "channel_sharing_service_a1",
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
+                               "subscribed_status", "country_code", "sharing_service"],
+        "decimal_cols": ["shares"]
+    },
+    "4a2c4d68-e5c8-4518-83e6-e5353fb58c2c": {
+        "report_type_id": "channel_combined_a3",
+        "table_name": "channel_combined_a2",
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
+                               "subscribed_status", "country_code", "playback_location_type",
+                               "traffic_source_type", "device_type", "operating_system"],
+        "decimal_cols": ["views", "watch_time_minutes", "average_view_duration_seconds",
+                         "average_view_duration_percentage", "red_views", "red_watch_time_minutes"]
+    },
+    "channel_reach_basic_a1": {
+        "report_type_id": "channel_reach_basic_a1",
+        "table_name": "channel_reach_basic_a1",
+        "composite_key_cols": ["date", "channel_id", "video_id"],
+        "decimal_cols": []
+    },
+    "channel_reach_combined_a1": {
+        "report_type_id": "channel_reach_combined_a1",
+        "table_name": "channel_reach_combined_a1",
+        "composite_key_cols": ["date", "channel_id", "video_id", "traffic_source_type",
+                               "traffic_source_detail", "operating_system", "device_type"],
+        "decimal_cols": []
+    },
+    "channel_cards_a1": {
+        "report_type_id": "channel_cards_a1",
+        "table_name": "channel_cards_a1",
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
+                               "subscribed_status", "country_code", "card_type", "card_id"],
+        "decimal_cols": []
+    },
+    "channel_end_screens_a1": {
+        "report_type_id": "channel_end_screens_a1",
+        "table_name": "channel_end_screens_a1",
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
+                               "subscribed_status", "country_code", "end_screen_element_type",
+                               "end_screen_element_id"],
+        "decimal_cols": []
+    },
+    "channel_province_a3": {
+        "report_type_id": "channel_province_a3",
+        "table_name": "channel_province_a3",
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
+                               "subscribed_status", "country_code", "province_code"],
+        "decimal_cols": ["watch_time_minutes", "average_view_duration_seconds",
+                         "average_view_duration_percentage", "red_watch_time_minutes"]
+    },
+    "channel_subtitles_a3": {
+        "report_type_id": "channel_subtitles_a3",
+        "table_name": "channel_subtitles_a3",
+        "composite_key_cols": ["date", "channel_id", "video_id", "live_or_on_demand",
+                               "subscribed_status", "country_code", "subtitle_language",
+                               "subtitle_language_autotranslated"],
+        "decimal_cols": ["watch_time_minutes", "average_view_duration_seconds",
+                         "average_view_duration_percentage", "red_watch_time_minutes"]
+    }
+},
+"aws_region": "eu-central-1",
+"secret_name": "Tutorials_Token",
+"account": "Tutorials"
+}
+
+# clean-up (schedule: Monthly-Cleanup-DynamoDB)
+{"tables": ["channel_basic_a2", "channel_combined_a2", "channel_demographics_a1",
+              "channel_sharing_service_a1", "channel_reach_basic_a1", "channel_reach_combined_a1",
+              "channel_cards_a1", "channel_end_screens_a1", "channel_province_a3",
+              "channel_subtitles_a3"]}

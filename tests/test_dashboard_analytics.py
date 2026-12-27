@@ -12,6 +12,13 @@ from dashboard.analytics import (
     reconcile_additive,
     weighted_average,
 )
+from dashboard.analytics import (
+    DEFAULT_REPORT_TYPES,
+    DIMENSION_COLUMNS,
+    REPORT_KEY_COLUMNS,
+    REPORT_TABLES,
+)
+from dashboard.data import REPORT_TABLES as DATA_REPORT_TABLES
 
 
 def basic_row(**overrides):
@@ -140,6 +147,71 @@ class DashboardAnalyticsTests(unittest.TestCase):
         self.assertEqual(
             decoded["device_type_label"].tolist(), ["Computer", "TV", "999"]
         )
+
+    def test_report_registry_is_consistent_across_modules(self):
+        self.assertEqual(tuple(DATA_REPORT_TABLES), tuple(REPORT_TABLES))
+        for table_name in REPORT_TABLES:
+            self.assertIn(table_name, REPORT_KEY_COLUMNS)
+            self.assertIn(table_name, DIMENSION_COLUMNS)
+            self.assertIn(table_name, DEFAULT_REPORT_TYPES)
+            self.assertIn("date", REPORT_KEY_COLUMNS[table_name])
+
+    def test_prepare_report_rows_supports_reach_reports_without_country_dimensions(self):
+        frame = pd.DataFrame(
+            [
+                {
+                    "account": "AlexM",
+                    "report_type_id": "channel_reach_basic_a1",
+                    "date": "2026-01-01T00:00:00Z",
+                    "channel_id": "channel-1",
+                    "video_id": "video-1",
+                    "createTime": "2026-01-02T00:00:00Z",
+                    "video_thumbnail_impressions": 100,
+                },
+                {
+                    "account": "AlexM",
+                    "report_type_id": "channel_reach_basic_a1",
+                    "date": "2026-01-01T00:00:00Z",
+                    "channel_id": "channel-1",
+                    "video_id": "video-1",
+                    "createTime": "2026-01-03T00:00:00Z",
+                    "video_thumbnail_impressions": 150,
+                },
+            ]
+        )
+
+        latest = prepare_report_rows(frame, "channel_reach_basic_a1")
+
+        self.assertEqual(len(latest), 1)
+        self.assertEqual(latest.iloc[0]["video_thumbnail_impressions"], 150)
+
+    def test_prepare_report_rows_keeps_cards_with_distinct_card_ids(self):
+        base = {
+            "account": "AlexM",
+            "report_type_id": "channel_cards_a1",
+            "date": "2026-01-01T00:00:00Z",
+            "channel_id": "channel-1",
+            "video_id": "video-1",
+            "live_or_on_demand": "",
+            "subscribed_status": "",
+            "country_code": "US",
+            "card_type": "1",
+            "createTime": "2026-01-02T00:00:00Z",
+            "card_impressions": 10,
+        }
+        frame = pd.DataFrame(
+            [
+                {**base, "card_id": "card-a"},
+                {**base, "card_id": "card-b"},
+                {**base, "card_id": "card-a", "createTime": "2026-01-03T00:00:00Z", "card_impressions": 12},
+            ]
+        )
+
+        latest = prepare_report_rows(frame, "channel_cards_a1")
+
+        self.assertEqual(len(latest), 2)
+        card_a = latest[latest["card_id"] == "card-a"].iloc[0]
+        self.assertEqual(card_a["card_impressions"], 12)
 
 
 if __name__ == "__main__":

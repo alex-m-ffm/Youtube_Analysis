@@ -2,7 +2,8 @@ import unittest
 
 import pandas as pd
 
-from dashboard.app import top_video_groups
+from dashboard.analytics import DIMENSION_COLUMNS, REPORT_TABLES
+from dashboard.app import DIMENSION_LABELS, REPORT_LABELS, top_video_groups
 
 
 class DashboardAppTests(unittest.TestCase):
@@ -51,6 +52,13 @@ class DashboardAppTests(unittest.TestCase):
         self.assertEqual(us_only["views"].tolist(), list(range(12, 2, -1)))
         self.assertEqual(len(combined), 10)
         self.assertEqual(set(combined["video_id"].head(2)), {"de-0", "de-1"})
+
+    def test_labels_cover_all_registered_reports_and_dimensions(self):
+        for table_name in REPORT_TABLES:
+            self.assertIn(table_name, REPORT_LABELS)
+        for columns in DIMENSION_COLUMNS.values():
+            for column in columns:
+                self.assertIn(column, DIMENSION_LABELS)
 
 
 if __name__ == "__main__":
